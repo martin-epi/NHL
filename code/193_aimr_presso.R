@@ -1,0 +1,9 @@
+# (rule 127): official MR-PRESSO 1.0. usage: 193_aimr_presso.R direction disease version
+suppressPackageStartupMessages({library(data.table); library(MRPRESSO)}); arg <- commandArgs(TRUE); O <- Sys.getenv("AIMR_OUT", "../autoimmune_mr"); A <- fread(file.path(O, "instruments.tsv"), na.strings = c("", "NA")); setnames(A, "by", "yb")
+k <- A[status == "used" & direction == arg[1] & disease == arg[2] & version == arg[3]]; if (nrow(k) < 4) { cat(arg, "n<4\n"); quit() }; d <- as.data.frame(k[, .(rsid, bx, sx, yb, sy)]); nb <- if (nrow(d) > 100) 10000 else 5000
+r <- mr_presso(BetaOutcome = "yb", BetaExposure = "bx", SdOutcome = "sy", SdExposure = "sx", data = d, OUTLIERtest = TRUE, DISTORTIONtest = TRUE, SignifThreshold = .05, NbDistribution = nb, seed = 20261226)
+m <- r[["Main MR results"]]; q <- r[["MR-PRESSO results"]]; ot <- q[["Outlier Test"]]; ix <- q[["Distortion Test"]][["Outliers Indices"]]; if (is.null(ix) || !is.numeric(ix)) ix <- integer(0)
+if (length(ix)) { z <- k[-ix]; w <- (z$bx/z$sy)^2; b <- sum(w*z$yb/z$bx)/sum(w); phi <- max(1, sum(w*(z$yb/z$bx-b)^2)/(nrow(z)-1)); se <- sqrt(phi/sum(w)) } else b <- se <- NA_real_
+g <- function(x) if (is.null(x)) NA_character_ else as.character(x)
+o <- data.table(direction = arg[1], disease = arg[2], version = arg[3], n_iv = nrow(k), nb = nb, global_RSSobs = as.numeric(q[["Global Test"]]$RSSobs), global_p = g(q[["Global Test"]]$Pvalue), n_outlier = length(ix), outliers = paste(k$rsid[ix], collapse = ";"), outliers_in_shared = paste(na.omit(paste0(k$rsid[ix], "=", k$shared_region[ix])[!is.na(k$shared_region[ix])]), collapse = ";"), corrected_beta = m[2, "Causal Estimate"], corrected_se = m[2, "Sd"], corrected_p = m[2, "P-value"], distortion_p = g(q[["Distortion Test"]]$Pvalue), ivwmre_noout_beta = b, ivwmre_noout_se = se, ivwmre_noout_p = 2*pnorm(-abs(b/se)))
+fwrite(o, file.path(O, "presso", paste0(paste(arg, collapse = "_"), ".tsv")), sep = "\t"); print(o)
